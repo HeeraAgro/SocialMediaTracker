@@ -25,6 +25,8 @@ interface CuttingFormProps {
   }) => Promise<void>;
 }
 
+const OPEN_PUBLISHERS = '__OPEN__';
+
 export default function CuttingForm({
   video,
   videosMap,
@@ -40,45 +42,31 @@ export default function CuttingForm({
   );
 
   const existingPartsList = video.parts || [];
-  const allExistingOpen =
-    existingPartsList.length > 0 &&
-    existingPartsList.every((pid) => videosMap[pid]?.status === 'Open');
-
   const initialCount = existingPartsList.length || 2;
-  const initialBulk = allExistingOpen ? '__OPEN__' : publishers[0]?._id || '__OPEN__';
 
-  const makeInitialPart = (idx: number, bulkVal: string): CutPartDraft => {
+  const makeInitialPart = (idx: number): CutPartDraft => {
     const partId = `${video.videoId}V${idx + 1}`;
     const existing = videosMap[partId];
-    let assignVal = bulkVal;
-    if (existing) {
-      assignVal =
-        existing.status === 'Open' ||
-        (!existing.assignedTo && existing.openForRole === 'Publisher')
-          ? '__OPEN__'
-          : existing.assignedTo || bulkVal;
-    }
     return {
       title: existing?.title || `${video.title} – Part ${idx + 1}`,
       duration: existing?.duration || '',
       fileUrl: existing?.fileUrl || '',
       thumbnailUrl: existing?.thumbnailUrl || '',
-      assignee: assignVal,
+      assignee: OPEN_PUBLISHERS,
     };
   };
 
   const [partCount, setPartCount] = useState<number>(initialCount);
-  const [bulkPublisher, setBulkPublisher] = useState<string>(initialBulk);
   const [drafts, setDrafts] = useState<Record<number, CutPartDraft>>(() => {
     const init: Record<number, CutPartDraft> = {};
     for (let i = 0; i < initialCount; i++) {
-      init[i] = makeInitialPart(i, initialBulk);
+      init[i] = makeInitialPart(i);
     }
     return init;
   });
   const [stageRemarks, setStageRemarks] = useState(video.stageRemarks || '');
 
-  const getPart = (i: number): CutPartDraft => drafts[i] || makeInitialPart(i, bulkPublisher);
+  const getPart = (i: number): CutPartDraft => drafts[i] || makeInitialPart(i);
 
   const updatePartField = (i: number, field: keyof CutPartDraft, value: string) => {
     setDrafts((prev) => ({
@@ -87,24 +75,13 @@ export default function CuttingForm({
     }));
   };
 
-  const handleBulkChange = (pubVal: string) => {
-    setBulkPublisher(pubVal);
-    setDrafts((prev) => {
-      const next: Record<number, CutPartDraft> = { ...prev };
-      for (let i = 0; i < partCount; i++) {
-        next[i] = { ...getPart(i), assignee: pubVal };
-      }
-      return next;
-    });
-  };
-
   const handleCountChange = (val: number) => {
     const clamped = Math.max(1, Math.min(30, Number(val) || 1));
     setPartCount(clamped);
     setDrafts((prev) => {
       const next: Record<number, CutPartDraft> = { ...prev };
       for (let i = 0; i < clamped; i++) {
-        if (!next[i]) next[i] = makeInitialPart(i, bulkPublisher);
+        if (!next[i]) next[i] = makeInitialPart(i);
       }
       return next;
     });
@@ -113,7 +90,7 @@ export default function CuttingForm({
   const handleSubmit = async () => {
     const parts: CutPartDraft[] = [];
     for (let i = 0; i < partCount; i++) {
-      parts.push(getPart(i));
+      parts.push({ ...getPart(i), assignee: OPEN_PUBLISHERS });
     }
     await onSubmitParts({ partCount, stageRemarks, parts });
   };
@@ -135,8 +112,8 @@ export default function CuttingForm({
         </div>
 
         <p className="text-xs text-[#67766e] my-2.5">
-          Parts are auto-named <b>{video.videoId}V1</b>, <b>{video.videoId}V2</b>, … Add thumbnail
-          & assign each part to a single Publisher or forward to all Publishers.
+          Parts are auto-named <b>{video.videoId}V1</b>, <b>{video.videoId}V2</b>, … Add part
+          details below and all parts will be forwarded directly to all active Publishers.
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 mb-3.5 items-end">
@@ -155,25 +132,11 @@ export default function CuttingForm({
           </div>
 
           <div className="sm:col-span-8">
-            <label className="block text-xs font-semibold text-[#47574e] mb-1">
-              Assign / forward all parts to Publisher
-            </label>
+            <div className="text-xs font-semibold text-[#47574e] mb-1">Forwarding</div>
             {publishers.length ? (
-              <select
-                value={bulkPublisher}
-                onChange={(e) => handleBulkChange(e.target.value)}
-                className="w-full rounded-lg border border-[#d9e3dd] bg-white px-3 py-2 text-[13px] outline-none focus:border-[#5fa382]"
-              >
-                <option value="__OPEN__">🌐 Forward All to All Publishers (Open to Accept)</option>
-                <option value="" disabled>
-                  ── Single Publisher ──
-                </option>
-                {publishers.map((p) => (
-                  <option key={p._id} value={p._id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+              <div className="rounded-lg border border-[#bdd4fb] bg-[#eef5ff] px-3 py-2 text-[12.5px] font-semibold text-[#1f4d99]">
+                🌐 Direct forward to all active Publishers ({publishers.length})
+              </div>
             ) : (
               <span className="inline-flex rounded-full bg-[#fdebea] text-[#a23d38] px-2.5 py-1 text-xs font-semibold">
                 No active Publisher
@@ -253,7 +216,7 @@ export default function CuttingForm({
                       className="w-full rounded-lg border border-[#d9e3dd] bg-white px-2.5 py-1.5 text-[13px] outline-none focus:border-[#5fa382]"
                     />
                   </div>
-                  <div>
+                  <div className="sm:col-span-2">
                     <label className="block text-xs font-semibold text-[#47574e] mb-1">
                       🖼 Thumbnail Image Link
                     </label>
@@ -263,32 +226,6 @@ export default function CuttingForm({
                       placeholder={`Paste thumbnail link for ${partId}`}
                       className="w-full rounded-lg border border-[#d9e3dd] bg-white px-2.5 py-1.5 text-[13px] outline-none focus:border-[#5fa382]"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#47574e] mb-1">
-                      Assign / Forward to Publisher *
-                    </label>
-                    {publishers.length ? (
-                      <select
-                        value={part.assignee}
-                        onChange={(e) => updatePartField(i, 'assignee', e.target.value)}
-                        className="w-full rounded-lg border border-[#d9e3dd] bg-white px-2.5 py-1.5 text-[13px] outline-none focus:border-[#5fa382]"
-                      >
-                        <option value="__OPEN__">🌐 Forward to All Publishers (Open)</option>
-                        <option value="" disabled>
-                          ── Single Publisher ──
-                        </option>
-                        {publishers.map((p) => (
-                          <option key={p._id} value={p._id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span className="inline-flex rounded-full bg-[#fdebea] text-[#a23d38] px-2.5 py-1 text-xs font-semibold">
-                        No Publisher active
-                      </span>
-                    )}
                   </div>
                 </div>
               </div>
@@ -311,7 +248,7 @@ export default function CuttingForm({
             onClick={handleSubmit}
             className="w-full sm:w-auto rounded-lg bg-[#16734c] hover:bg-[#105d3c] disabled:opacity-60 text-white font-semibold text-[13px] px-4 py-2 transition-colors"
           >
-            {isSubmitting ? 'Saving Parts...' : '✅ Save Parts & Forward to Publisher'}
+            {isSubmitting ? 'Saving Parts...' : '✅ Save Parts & Forward to All Publishers'}
           </button>
         </div>
       </div>

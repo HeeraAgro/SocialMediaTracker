@@ -3,6 +3,12 @@ import { AUTH_COOKIE_NAME, verifyToken } from '@/lib/auth';
 
 const PUBLIC_PATHS = ['/login', '/api/auth/login', '/api/auth/logout', '/api/health'];
 
+function noStoreRedirect(url: URL): NextResponse {
+  const res = NextResponse.redirect(url);
+  res.headers.set('Cache-Control', 'no-store, must-revalidate');
+  return res;
+}
+
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
@@ -21,7 +27,7 @@ export async function proxy(req: NextRequest) {
 
   if (pathname === '/login') {
     if (session) {
-      return NextResponse.redirect(new URL('/dashboard', req.url));
+      return noStoreRedirect(new URL('/dashboard', req.url));
     }
     return NextResponse.next();
   }
@@ -35,7 +41,7 @@ export async function proxy(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     const loginUrl = new URL('/login', req.url);
-    return NextResponse.redirect(loginUrl);
+    return noStoreRedirect(loginUrl);
   }
 
   // Admin-only pages guard
@@ -44,7 +50,7 @@ export async function proxy(req: NextRequest) {
     adminOnlyPages.some((p) => pathname === p || pathname.startsWith(p + '/')) &&
     session.role !== 'Admin'
   ) {
-    return NextResponse.redirect(new URL('/dashboard', req.url));
+    return noStoreRedirect(new URL('/dashboard', req.url));
   }
 
   // My Tasks is for downstream production roles only (not Admin or Shooting)
@@ -52,7 +58,7 @@ export async function proxy(req: NextRequest) {
     (pathname === '/tasks' || pathname.startsWith('/tasks/')) &&
     (session.role === 'Admin' || session.role === 'Shooting')
   ) {
-    return NextResponse.redirect(new URL('/dashboard', req.url));
+    return noStoreRedirect(new URL('/dashboard', req.url));
   }
 
   return NextResponse.next();

@@ -12,7 +12,7 @@ let isHandlingUnauthorized = false;
 
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
     if (
       typeof window !== 'undefined' &&
       axios.isAxiosError(error) &&
@@ -22,15 +22,29 @@ api.interceptors.response.use(
       if (
         !url.includes('/api/auth/login') &&
         !url.includes('/api/auth/logout') &&
+        !url.includes('/api/auth/me') &&
         window.location.pathname !== '/login' &&
         !isHandlingUnauthorized
       ) {
         isHandlingUnauthorized = true;
-        fetch('/api/auth/logout', { method: 'POST', credentials: 'include' })
-          .catch(() => undefined)
-          .finally(() => {
-            window.location.replace('/login');
+        try {
+          const check = await fetch('/api/auth/me', {
+            method: 'GET',
+            credentials: 'include',
+            cache: 'no-store',
           });
+          if (check.status === 401) {
+            await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(
+              () => undefined
+            );
+            window.location.replace('/login');
+            return Promise.reject(error);
+          }
+        } catch {
+          // Network blip — do not log the user out
+        } finally {
+          isHandlingUnauthorized = false;
+        }
       }
     }
     return Promise.reject(error);

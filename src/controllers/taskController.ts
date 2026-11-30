@@ -5,7 +5,7 @@ import Task from '@/models/Task';
 import Video from '@/models/Video';
 import User from '@/models/User';
 import { JWTPayload } from '@/lib/auth';
-import { NEXT_STAGE_MAP, roleLabelPlural } from '@/lib/constants';
+import { NEXT_STAGE_MAP, ROLE_STAGE_MAP, roleLabelPlural } from '@/lib/constants';
 import { serializeUser } from '@/controllers/userController';
 import {
   applyStageAssignmentToVideo,
@@ -66,6 +66,20 @@ export async function listTasksController(
   await dbConnect();
 
   const isAdmin = currentUser.role === 'Admin';
+  const roleStage =
+    currentUser.role !== 'Admin' ? ROLE_STAGE_MAP[currentUser.role] : undefined;
+  const openOrFilter: Record<string, unknown>[] = [
+    { status: 'Open', assignedTo: { $in: [null, ''] }, assignedRole: currentUser.role },
+  ];
+  if (roleStage) {
+    openOrFilter.push({
+      status: 'Open',
+      assignedTo: { $in: [null, ''] },
+      assignedRole: { $in: [null, ''] },
+      stage: roleStage,
+    });
+  }
+
   const [rawTasks, rawTeamAccepted, rawUsers] = await Promise.all([
     isAdmin
       ? Task.find({}).lean()
@@ -73,7 +87,7 @@ export async function listTasksController(
           $or: [
             { assignedTo: currentUser.id },
             { acceptedBy: currentUser.id },
-            { status: 'Open', assignedTo: null, assignedRole: currentUser.role },
+            ...openOrFilter,
           ],
         }).lean(),
     isAdmin
@@ -85,7 +99,7 @@ export async function listTasksController(
         })
           .sort({ acceptedAt: -1, createdAt: -1 })
           .lean(),
-    User.find({}).lean(),
+    User.find({}).select('name email role employeeId active').lean(),
   ]);
 
   const tasks = sortTasksForView(rawTasks.map(serializeTaskDoc));
@@ -145,7 +159,7 @@ export async function getTaskDetailController(
 
   const [rawVideo, rawUsers] = await Promise.all([
     Video.findOne({ videoId: task.videoId }).lean(),
-    User.find({}).lean(),
+    User.find({}).select('name email role employeeId active').lean(),
   ]);
 
   if (!rawVideo) return NextResponse.json({ error: 'Associated video not found' }, { status: 404 });
@@ -682,7 +696,7 @@ export async function submitCutPartsController(
       const fileUrl = String(partInput.fileUrl || '').trim();
       const duration = String(partInput.duration || '').trim();
       const thumbnailUrl = String(partInput.thumbnailUrl || '').trim();
-      const assignVal = String(partInput.assignee || String(fallbackPub._id));
+      const assignVal = String(partInput.assignee || '__OPEN__');
       const isOpenPub = assignVal === '__OPEN__';
       const publisher = isOpenPub ? null : pubMap.get(assignVal) || fallbackPub;
       const publisherId = publisher ? String(publisher._id) : null;
@@ -871,7 +885,7 @@ export async function submitCutPartsController(
       parentVideo.save(),
       createLog({
         videoId: parentId,
-        action: 'Cutting completed – parts forwarded to Publisher',
+        action: 'Cutting completed – parts forwarded to All Publishers',
         by: currentUser.name,
         byUserId: currentUser.id,
         detail: `${created} new, ${updated} updated`,

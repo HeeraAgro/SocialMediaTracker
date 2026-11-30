@@ -39,6 +39,7 @@ export function AuthProvider({
           queryFn: ({ signal }) => apiFetcher<DashboardPayload>('/api/dashboard', signal),
         });
         router.replace('/dashboard');
+        router.refresh();
         return { ok: true };
       } catch (err) {
         return {
@@ -51,12 +52,18 @@ export function AuthProvider({
   );
 
   const logout = useCallback(async () => {
+    await queryClient.cancelQueries();
+    queryClient.setDefaultOptions({ queries: { enabled: false } });
     try {
       await api.post('/api/auth/logout');
     } finally {
       setUser(null);
-      queryClient.clear();
-      router.replace('/login');
+      if (typeof window !== 'undefined') {
+        window.location.replace('/login');
+      } else {
+        queryClient.clear();
+        router.replace('/login');
+      }
     }
   }, [queryClient, router]);
 

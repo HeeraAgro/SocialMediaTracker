@@ -230,7 +230,7 @@ function TaskModalInner({
       });
       onClose();
       showToast(
-        `✅ ${res.data.created} parts created, ${res.data.updated} updated — forwarded to Publisher`
+        `✅ ${res.data.created} parts created, ${res.data.updated} updated — forwarded to all Publishers`
       );
       void onMutated();
     } catch (err) {
