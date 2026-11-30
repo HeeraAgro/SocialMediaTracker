@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import useSWR from 'swr';
+import { useQuery } from '@tanstack/react-query';
 import Modal from '@/components/ui/Modal';
 import StatusPill from '@/components/ui/StatusPill';
 import PathOrLink from '@/components/ui/PathOrLink';
@@ -9,7 +9,8 @@ import PipelineTracker from '@/components/videos/PipelineTracker';
 import ChildPartRow from '@/components/videos/ChildPartRow';
 import StageAcceptancesBox from '@/components/videos/StageAcceptancesBox';
 import ReworkRemarksBox from '@/components/videos/ReworkRemarksBox';
-import api, { extractErrorMessage } from '@/lib/api';
+import api, { apiFetcher, extractErrorMessage } from '@/lib/api';
+import { queryKeys } from '@/lib/queryKeys';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { roleLabelPlural } from '@/lib/constants';
@@ -34,14 +35,20 @@ interface VideoDetailsPayload {
 
 interface VideoDetailsModalProps {
   videoId: string | null;
+  initialVideosMap?: Record<string, IVideo>;
+  initialUsers?: IUser[];
+  initialTasks?: ITask[];
   onClose: () => void;
   onSelectVideo: (videoId: string) => void;
-  onOpenTask: (taskId: string) => void;
+  onOpenTask: (taskId: string, task?: ITask, video?: IVideo) => void;
   onMutated: () => Promise<void> | void;
 }
 
 export default function VideoDetailsModal({
   videoId,
+  initialVideosMap,
+  initialUsers,
+  initialTasks,
   onClose,
   onSelectVideo,
   onOpenTask,
@@ -51,9 +58,35 @@ export default function VideoDetailsModal({
   const { showToast } = useToast();
   const [acceptingVideoId, setAcceptingVideoId] = useState<string | null>(null);
 
-  const { data, isLoading, mutate } = useSWR<VideoDetailsPayload>(
-    videoId ? `/api/videos/${encodeURIComponent(videoId)}/details` : null
+  const cachedVideo = videoId ? initialVideosMap?.[videoId] : undefined;
+  const hasAllParts = Boolean(
+    cachedVideo && (cachedVideo.parts || []).every((pid) => Boolean(initialVideosMap?.[pid]))
   );
+  const hasParent = Boolean(
+    !cachedVideo ||
+      cachedVideo.type !== 'Child' ||
+      !cachedVideo.parentId ||
+      initialVideosMap?.[cachedVideo.parentId]
+  );
+  const needsTaskLookup = Boolean(
+    cachedVideo &&
+      user &&
+      user.role !== 'Admin' &&
+      user.role !== 'Shooting' &&
+      cachedVideo.assignedTo === user._id &&
+      !initialTasks
+  );
+  const shouldFetch = Boolean(
+    videoId &&
+      (!cachedVideo || !hasAllParts || !hasParent || !initialUsers?.length || needsTaskLookup)
+  );
+
+  const { data, isLoading } = useQuery<VideoDetailsPayload>({
+    queryKey: queryKeys.videoDetails(videoId || ''),
+    queryFn: ({ signal }) =>
+      apiFetcher<VideoDetailsPayload>(`/api/videos/${encodeURIComponent(videoId!)}/details`, signal),
+    enabled: Boolean(shouldFetch && videoId),
+  });
 
   const handleAcceptOpenVideo = async (targetVideoId: string) => {
     if (acceptingVideoId) return;
@@ -63,12 +96,12 @@ export default function VideoDetailsModal({
         `/api/tasks/accept-video/${encodeURIComponent(targetVideoId)}`
       );
       showToast(`Accepted ${res.data.video.videoId} for ${res.data.task.stage}`);
-      await Promise.all([mutate(), onMutated()]);
       onClose();
-      onOpenTask(res.data.task._id);
+      onOpenTask(res.data.task._id, res.data.task, res.data.video);
+      void onMutated();
     } catch (err) {
       showToast(extractErrorMessage(err, 'Could not accept task'), 'error');
-      await Promise.all([mutate(), onMutated()]);
+      void onMutated();
     } finally {
       setAcceptingVideoId(null);
     }
@@ -76,12 +109,23 @@ export default function VideoDetailsModal({
 
   if (!videoId) return null;
 
-  const video = data?.video;
-  const usersMap = buildUsersMap(data?.users || []);
-  const videosMap: Record<string, IVideo> = {};
-  if (video) videosMap[video.videoId] = video;
+  const video = data?.video || cachedVideo;
+  const users = data?.users || initialUsers || [];
+  const usersMap = buildUsersMap(users);
+  const videosMap: Record<string, IVideo> = { ...(initialVideosMap || {}) };
+  if (data?.video) videosMap[data.video.videoId] = data.video;
   if (data?.parent) videosMap[data.parent.videoId] = data.parent;
   for (const ch of data?.children || []) videosMap[ch.videoId] = ch;
+
+  const localActiveTask =
+    initialTasks?.find(
+      (t) =>
+        t.videoId === videoId &&
+        t.assignedTo === user?._id &&
+        t.status !== 'Completed' &&
+        !(t.stage === 'Checking' && t.status === 'Rework')
+    ) || null;
+  const myActiveTask = data?.myActiveTask || localActiveTask;
 
   const mainSum = video && video.type === 'Main' ? getMainTrackingSummary(video, videosMap) : null;
   const children = mainSum ? mainSum.children : data?.children || [];
@@ -273,17 +317,17 @@ export default function VideoDetailsModal({
             </div>
           )}
 
-          {data?.myActiveTask && (
+          {myActiveTask && (
             <div>
               <button
                 type="button"
                 onClick={() => {
                   onClose();
-                  onOpenTask(data.myActiveTask!._id);
+                  onOpenTask(myActiveTask._id, myActiveTask, video);
                 }}
                 className="rounded-[7px] bg-[#16734c] hover:bg-[#105d3c] text-white font-semibold text-xs px-3 py-1.5 transition-colors"
               >
-                Open My {data.myActiveTask.stage} Task ➜
+                Open My {myActiveTask.stage} Task ➜
               </button>
             </div>
           )}

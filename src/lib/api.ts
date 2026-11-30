@@ -8,8 +8,37 @@ const api = axios.create({
   },
 });
 
-export async function apiFetcher<T = unknown>(url: string): Promise<T> {
-  const res = await api.get<T>(url);
+let isHandlingUnauthorized = false;
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (
+      typeof window !== 'undefined' &&
+      axios.isAxiosError(error) &&
+      error.response?.status === 401
+    ) {
+      const url = error.config?.url || '';
+      if (
+        !url.includes('/api/auth/login') &&
+        !url.includes('/api/auth/logout') &&
+        window.location.pathname !== '/login' &&
+        !isHandlingUnauthorized
+      ) {
+        isHandlingUnauthorized = true;
+        fetch('/api/auth/logout', { method: 'POST', credentials: 'include' })
+          .catch(() => undefined)
+          .finally(() => {
+            window.location.replace('/login');
+          });
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
+export async function apiFetcher<T = unknown>(url: string, signal?: AbortSignal): Promise<T> {
+  const res = await api.get<T>(url, { signal });
   return res.data;
 }
 

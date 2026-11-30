@@ -20,6 +20,18 @@ if (!global._mongooseCache) {
   global._mongooseCache = cached;
 }
 
+function hasExplicitDbName(uri: string): boolean {
+  const withoutQuery = uri.split('?')[0];
+  const schemeIdx = withoutQuery.indexOf('://');
+  if (schemeIdx === -1) return false;
+  const afterScheme = withoutQuery.slice(schemeIdx + 3);
+  const atIdx = afterScheme.lastIndexOf('@');
+  const hostAndPath = atIdx >= 0 ? afterScheme.slice(atIdx + 1) : afterScheme;
+  const slashIdx = hostAndPath.indexOf('/');
+  if (slashIdx === -1) return false;
+  return hostAndPath.slice(slashIdx + 1).trim().length > 0;
+}
+
 export default async function dbConnect(): Promise<typeof mongoose> {
   if (cached.conn) return cached.conn;
 
@@ -32,9 +44,11 @@ export default async function dbConnect(): Promise<typeof mongoose> {
 
   if (!cached.promise) {
     cached.promise = mongoose.connect(uri, {
+      autoIndex: process.env.NODE_ENV !== 'production',
       bufferCommands: false,
       maxPoolSize: 10,
       serverSelectionTimeoutMS: 10000,
+      ...(hasExplicitDbName(uri) ? {} : { dbName: 'agro-media-flow' }),
     });
   }
 

@@ -1,8 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import StatusPill from '@/components/ui/StatusPill';
 import EmptyState from '@/components/ui/EmptyState';
+import PaginationBar from '@/components/ui/PaginationBar';
 import { getVideoOpenRole } from '@/lib/workflowUtils';
 import { ITask, IUser, IVideo } from '@/types';
 
@@ -11,6 +12,7 @@ interface AcceptedPoolTableProps {
   videosMap: Record<string, IVideo>;
   usersMap: Record<string, IUser>;
   onViewDetails: (videoId: string) => void;
+  pageSize?: number;
 }
 
 export default function AcceptedPoolTable({
@@ -18,16 +20,24 @@ export default function AcceptedPoolTable({
   videosMap,
   usersMap,
   onViewDetails,
+  pageSize = 10,
 }: AcceptedPoolTableProps) {
+  const [page, setPage] = useState(1);
+
   if (!tasks.length) {
     return <EmptyState title="No team-accepted tasks yet." />;
   }
+
+  const totalPages = Math.max(1, Math.ceil(tasks.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const pageItems = tasks.slice(startIdx, startIdx + pageSize);
 
   return (
     <div>
       {/* Mobile Cards (< md) */}
       <div className="md:hidden space-y-2.5">
-        {tasks.map((t) => {
+        {pageItems.map((t) => {
           const v = videosMap[t.videoId];
           const accUser = t.acceptedBy ? usersMap[t.acceptedBy] : null;
           return (
@@ -106,7 +116,7 @@ export default function AcceptedPoolTable({
             </tr>
           </thead>
           <tbody>
-            {tasks.map((t) => {
+            {pageItems.map((t) => {
               const v = videosMap[t.videoId];
               const accUser = t.acceptedBy ? usersMap[t.acceptedBy] : null;
               return (
@@ -150,6 +160,14 @@ export default function AcceptedPoolTable({
           </tbody>
         </table>
       </div>
+
+      <PaginationBar
+        page={safePage}
+        pageSize={pageSize}
+        totalItems={tasks.length}
+        itemLabel="tasks"
+        onPageChange={setPage}
+      />
     </div>
   );
 }

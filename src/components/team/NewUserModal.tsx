@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import Modal from '@/components/ui/Modal';
 import api, { extractErrorMessage } from '@/lib/api';
 import { EMPLOYEE_ROLES } from '@/lib/constants';
@@ -30,48 +31,52 @@ function UserFormModalInner({
   const [employeeId, setEmployeeId] = useState(editingUser?.employeeId || '');
   const [joiningDate, setJoiningDate] = useState(editingUser?.joiningDate || '');
   const [active, setActive] = useState(editingUser ? editingUser.active : true);
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const saveUserMutation = useMutation({
+    mutationFn: async (payload: Record<string, unknown>) => {
+      if (isEdit && editingUser) {
+        await api.put(`/api/users/${editingUser._id}`, payload);
+      } else {
+        await api.post('/api/users', { ...payload, password });
+      }
+    },
+    onSuccess: () => {
+      onClose();
+      showToast(isEdit ? 'Employee updated successfully' : 'Employee created successfully');
+      void onSaved();
+    },
+    onError: (err) => {
+      showToast(
+        extractErrorMessage(err, isEdit ? 'Failed to update employee' : 'Failed to create employee'),
+        'error'
+      );
+    },
+  });
+
+  const isSubmitting = saveUserMutation.isPending;
+
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
+    if (saveUserMutation.isPending) return;
     if (role === 'Shooting' && !employeeId.trim()) {
       showToast('Employee ID is required for Shooting role', 'error');
       return;
     }
 
-    setIsSubmitting(true);
-    try {
-      const payload: Record<string, unknown> = {
-        name: name.trim(),
-        email: email.trim(),
-        phone: phone.trim(),
-        role,
-        employeeId: role === 'Shooting' ? employeeId.trim().toUpperCase() : '',
-        joiningDate,
-        active,
-      };
-      if (password) {
-        payload.password = password;
-      }
-
-      if (isEdit && editingUser) {
-        await api.put(`/api/users/${editingUser._id}`, payload);
-        showToast('Employee updated successfully');
-      } else {
-        await api.post('/api/users', { ...payload, password });
-        showToast('Employee created successfully');
-      }
-      await onSaved();
-      onClose();
-    } catch (err) {
-      showToast(
-        extractErrorMessage(err, isEdit ? 'Failed to update employee' : 'Failed to create employee'),
-        'error'
-      );
-    } finally {
-      setIsSubmitting(false);
+    const payload: Record<string, unknown> = {
+      name: name.trim(),
+      email: email.trim(),
+      phone: phone.trim(),
+      role,
+      employeeId: role === 'Shooting' ? employeeId.trim().toUpperCase() : '',
+      joiningDate,
+      active,
+    };
+    if (password) {
+      payload.password = password;
     }
+
+    saveUserMutation.mutate(payload);
   };
 
   return (

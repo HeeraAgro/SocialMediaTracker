@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { AUTH_COOKIE_NAME, JWTPayload, verifyToken } from '@/lib/auth';
-import dbConnect from '@/lib/db';
-import User from '@/models/User';
+import { getVerifiedActiveUser } from '@/lib/authUserCache';
 import { Role } from '@/types';
 
 export interface AuthContext {
@@ -35,18 +34,17 @@ export function withAuth(handler: AuthenticatedHandler, allowedRoles?: Role[]) {
         return NextResponse.json({ error: 'Invalid or expired session' }, { status: 401 });
       }
 
-      await dbConnect();
-      const dbUser = await User.findById(payload.id).lean();
-      if (!dbUser || !dbUser.active) {
+      const verifiedUser = await getVerifiedActiveUser(payload.id);
+      if (!verifiedUser) {
         return NextResponse.json({ error: 'Account inactive or not found' }, { status: 401 });
       }
 
       const freshUser: JWTPayload = {
-        id: String(dbUser._id),
-        role: dbUser.role,
-        name: dbUser.name,
-        email: dbUser.email,
-        employeeId: dbUser.employeeId || '',
+        id: verifiedUser._id,
+        role: verifiedUser.role,
+        name: verifiedUser.name,
+        email: verifiedUser.email,
+        employeeId: verifiedUser.employeeId || '',
       };
 
       if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(freshUser.role)) {

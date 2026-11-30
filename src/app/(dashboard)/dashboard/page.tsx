@@ -44,6 +44,7 @@ export default function DashboardPage() {
   const [activeTaskState, setActiveTaskState] = useState<{
     taskId: string;
     task?: ITask;
+    video?: IVideo;
   } | null>(null);
   const [acceptingTaskId, setAcceptingTaskId] = useState<string | null>(null);
   const [acceptingVideoId, setAcceptingVideoId] = useState<string | null>(null);
@@ -97,11 +98,15 @@ export default function DashboardPage() {
     try {
       const res = await api.post<{ task: ITask; video: IVideo }>(`/api/tasks/${taskId}/accept`);
       showToast(`Accepted ${res.data.video.videoId} for ${res.data.task.stage}`);
-      await mutate();
-      setActiveTaskState({ taskId: res.data.task._id, task: res.data.task });
+      setActiveTaskState({
+        taskId: res.data.task._id,
+        task: res.data.task,
+        video: res.data.video,
+      });
+      void mutate();
     } catch (err) {
       showToast(extractErrorMessage(err, 'Could not accept task'), 'error');
-      await mutate();
+      void mutate();
     } finally {
       setAcceptingTaskId(null);
     }
@@ -115,11 +120,15 @@ export default function DashboardPage() {
         `/api/tasks/accept-video/${encodeURIComponent(videoId)}`
       );
       showToast(`Accepted ${res.data.video.videoId} for ${res.data.task.stage}`);
-      await mutate();
-      setActiveTaskState({ taskId: res.data.task._id, task: res.data.task });
+      setActiveTaskState({
+        taskId: res.data.task._id,
+        task: res.data.task,
+        video: res.data.video,
+      });
+      void mutate();
     } catch (err) {
       showToast(extractErrorMessage(err, 'Could not accept video'), 'error');
-      await mutate();
+      void mutate();
     } finally {
       setAcceptingVideoId(null);
     }
@@ -458,9 +467,14 @@ export default function DashboardPage() {
 
       <VideoDetailsModal
         videoId={detailsVideoId}
+        initialVideosMap={isAdmin ? undefined : videosMap}
+        initialUsers={isAdmin ? undefined : users}
+        initialTasks={isAdmin || isShooting ? undefined : tasks}
         onClose={() => setDetailsVideoId(null)}
         onSelectVideo={(vid) => setDetailsVideoId(vid)}
-        onOpenTask={(tid) => setActiveTaskState({ taskId: tid })}
+        onOpenTask={(tid, task, video) =>
+          setActiveTaskState({ taskId: tid, task, video })
+        }
         onMutated={async () => {
           await mutate();
         }}
@@ -469,6 +483,7 @@ export default function DashboardPage() {
       <TaskModal
         taskId={activeTaskState?.taskId || null}
         initialTask={activeTaskState?.task}
+        initialVideo={activeTaskState?.video}
         initialVideosMap={videosMap}
         initialUsers={users}
         onClose={() => setActiveTaskState(null)}

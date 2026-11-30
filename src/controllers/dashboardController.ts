@@ -3,7 +3,6 @@ import dbConnect from '@/lib/db';
 import Video from '@/models/Video';
 import Task from '@/models/Task';
 import User from '@/models/User';
-import Log from '@/models/Log';
 import { JWTPayload } from '@/lib/auth';
 import { EMPLOYEE_ROLES, STAGES } from '@/lib/constants';
 import { serializeUser } from '@/controllers/userController';
@@ -27,33 +26,85 @@ export async function getDashboardController(currentUser: JWTPayload): Promise<N
   const isAdmin = currentUser.role === 'Admin';
   const isShooting = currentUser.role === 'Shooting';
 
-  const [rawVideos, rawTasks, rawUsers, rawLogs] = await Promise.all([
+  if (isShooting) {
+    const [rawMyMain, rawUsers] = await Promise.all([
+      Video.find({
+        type: 'Main',
+        $or: [{ createdBy: currentUser.id }, { shootingEmployee: currentUser.id }],
+      })
+        .sort({ createdAt: 1 })
+        .lean(),
+      User.find({}).select('name email role employeeId active').lean(),
+    ]);
+
+    const myMainVideos = rawMyMain.map(serializeVideoDoc);
+    const childIds = myMainVideos.flatMap((v) => v.parts || []);
+    const rawChildren = childIds.length
+      ? await Video.find({ videoId: { $in: childIds } }).lean()
+      : [];
+    const childVideos = rawChildren.map(serializeVideoDoc);
+
+    const videoMap: Record<string, IVideo> = {};
+    for (const v of [...myMainVideos, ...childVideos]) {
+      videoMap[v.videoId] = v;
+    }
+
+    const stageCounts = {} as Record<Stage, number>;
+    for (const s of STAGES) stageCounts[s] = 0;
+
+    return NextResponse.json({
+      stats: {
+        totalVideos: myMainVideos.length,
+        mainVideos: myMainVideos.length,
+        childVideos: childVideos.length,
+        activeTeam: 0,
+        roleCount: EMPLOYEE_ROLES.length,
+        activeTasks: 0,
+        openTasksCount: 0,
+        myActiveTasksCount: 0,
+        inProgressCount: 0,
+        completedCount: 0,
+        publishedCount: childVideos.filter((v) => v.status === 'Published').length,
+        inPipelineCount: 0,
+        stageCounts,
+      },
+      recentMainVideos: myMainVideos.slice().reverse(),
+      tasks: [],
+      teamAccepted: [],
+      videoAudits: [],
+      videosMap: videoMap,
+      users: rawUsers.map(serializeUser),
+      logs: [],
+    });
+  }
+
+  const [rawVideos, rawTasks, rawUsers] = await Promise.all([
     Video.find({}).sort({ createdAt: 1 }).lean(),
     Task.find({}).lean(),
-    User.find({}).lean(),
-    Log.find({}).sort({ at: -1 }).limit(300).lean(),
+    User.find({}).select('name email role employeeId active').lean(),
   ]);
 
   const allVideos = rawVideos.map(serializeVideoDoc);
   const allTasks = rawTasks.map(serializeTaskDoc);
   const users = rawUsers.map(serializeUser);
-  const logs = rawLogs.map((l) => ({ ...l, _id: String(l._id), at: new Date(l.at).toISOString() }));
 
   const videoMap: Record<string, IVideo> = {};
   for (const v of allVideos) videoMap[v.videoId] = v;
 
   const userTaskVideoIds = new Set<string>();
-  for (const t of allTasks) {
-    if (
-      t.assignedTo === currentUser.id ||
-      (t.assignmentMode === 'open' && t.assignedRole === currentUser.role)
-    ) {
-      userTaskVideoIds.add(t.videoId);
+  if (!isAdmin) {
+    for (const t of allTasks) {
+      if (
+        t.assignedTo === currentUser.id ||
+        (t.assignmentMode === 'open' && t.assignedRole === currentUser.role)
+      ) {
+        userTaskVideoIds.add(t.videoId);
+      }
     }
   }
 
   const visibleVideos = isAdmin
-    ? allVideos
+    ? []
     : allVideos.filter((v) => {
         if (userTouchedVideo(v, currentUser.id, currentUser.role, userTaskVideoIds)) return true;
         if (v.type === 'Main' && (v.parts || []).length > 0) {
@@ -66,27 +117,23 @@ export async function getDashboardController(currentUser: JWTPayload): Promise<N
       });
 
   const mainVids = visibleVideos.filter((v) => v.type === 'Main');
-  const recentMainVideos = isShooting
-    ? mainVids.slice().reverse()
-    : mainVids.slice().reverse().slice(0, 8);
+  const recentMainVideos = isAdmin ? [] : mainVids.slice().reverse().slice(0, 20);
 
-  const userDashboardTasks =
-    isAdmin || isShooting
-      ? []
-      : sortTasksForView(
-          allTasks.filter(
-            (t) =>
-              t.assignedTo === currentUser.id ||
-              (isTaskOpen(t) && t.assignedRole === currentUser.role)
-          )
-        );
+  const userDashboardTasks = isAdmin
+    ? []
+    : sortTasksForView(
+        allTasks.filter(
+          (t) =>
+            t.assignedTo === currentUser.id ||
+            (isTaskOpen(t) && t.assignedRole === currentUser.role)
+        )
+      );
 
   const videoAudits = isAdmin ? buildVideoAudits(allVideos, allTasks, users) : [];
 
-  const teamAccepted =
-    isAdmin || isShooting
-      ? []
-      : allTasks
+  const teamAccepted = isAdmin
+    ? []
+    : allTasks
         .filter(
           (t) =>
             t.assignmentMode === 'open' &&
@@ -110,27 +157,45 @@ export async function getDashboardController(currentUser: JWTPayload): Promise<N
 
   const stageCounts = {} as Record<Stage, number>;
   for (const s of STAGES) {
-    stageCounts[s] = allVideos.filter((v) => v.stage === s).length;
+    stageCounts[s] = 0;
+  }
+
+  let totalMainVideos = 0;
+  let totalChildVideos = 0;
+  let totalPublishedCount = 0;
+  for (const v of allVideos) {
+    if (v.stage in stageCounts) stageCounts[v.stage]++;
+    if (v.type === 'Main') totalMainVideos++;
+    else if (v.type === 'Child') totalChildVideos++;
+    if (v.status === 'Published') totalPublishedCount++;
+  }
+
+  let activeTeamCount = 0;
+  for (const u of users) {
+    if (u.role !== 'Admin' && u.active) activeTeamCount++;
+  }
+
+  let inProgressCount = 0;
+  let completedCount = 0;
+  for (const t of userDashboardTasks) {
+    if (t.assignedTo === currentUser.id) {
+      if (t.status === 'In Progress') inProgressCount++;
+      else if (t.status === 'Completed') completedCount++;
+    }
   }
 
   const stats = {
     totalVideos: allVideos.length,
-    mainVideos: mainVids.length,
-    childVideos: allVideos.filter((v) => v.type === 'Child').length,
-    activeTeam: users.filter((u) => u.role !== 'Admin' && u.active).length,
+    mainVideos: isAdmin ? totalMainVideos : mainVids.length,
+    childVideos: totalChildVideos,
+    activeTeam: activeTeamCount,
     roleCount: EMPLOYEE_ROLES.length,
-    activeTasks: allTasks.filter(
-      (t) => t.status === 'Open' || t.status === 'Pending' || t.status === 'In Progress'
-    ).length,
+    activeTasks: 0,
     openTasksCount: openTasks.length,
     myActiveTasksCount: myActiveTasks.length,
-    inProgressCount: userDashboardTasks.filter(
-      (t) => t.assignedTo === currentUser.id && t.status === 'In Progress'
-    ).length,
-    completedCount: userDashboardTasks.filter(
-      (t) => t.assignedTo === currentUser.id && t.status === 'Completed'
-    ).length,
-    publishedCount: allVideos.filter((v) => v.status === 'Published').length,
+    inProgressCount,
+    completedCount,
+    publishedCount: totalPublishedCount,
     inPipelineCount: isAdmin
       ? videoAudits.filter((a) => a.type === 'Main' && a.currentStage !== 'Published').length
       : 0,
@@ -140,12 +205,12 @@ export async function getDashboardController(currentUser: JWTPayload): Promise<N
   return NextResponse.json({
     stats,
     recentMainVideos,
-    tasks: userDashboardTasks.slice(0, 8),
-    teamAccepted: teamAccepted.slice(0, 6),
+    tasks: userDashboardTasks.slice(0, 20),
+    teamAccepted: teamAccepted.slice(0, 12),
     videoAudits,
-    videosMap: videoMap,
-    users,
-    logs,
+    videosMap: isAdmin ? {} : videoMap,
+    users: isAdmin ? [] : users,
+    logs: [],
   });
 }
 

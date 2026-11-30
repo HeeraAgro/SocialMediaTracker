@@ -371,6 +371,20 @@ export function buildPipelineSteps(
   const stageAssignments = getStageAssignments(v, videosMap);
 
   const stageLogs: Record<string, { by: string; at: string }> = {};
+  const historySources = parent ? [...(parent.history || []), ...(v.history || [])] : v.history || [];
+  for (const h of historySources) {
+    if (!h.action) continue;
+    const actLower = h.action.toLowerCase();
+    for (const s of STAGES) {
+      if (actLower.includes(s.toLowerCase())) {
+        const byName = h.userName || (h.userId ? usersMap[h.userId]?.name : '') || '';
+        if (byName && !stageLogs[s]) {
+          stageLogs[s] = { by: byName, at: h.at };
+        }
+      }
+    }
+  }
+
   const logSources = parent ? [parent.videoId, v.videoId] : [v.videoId];
   logs
     .filter((l) => l.videoId && logSources.includes(l.videoId))

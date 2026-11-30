@@ -1,8 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import StatusPill from '@/components/ui/StatusPill';
 import EmptyState from '@/components/ui/EmptyState';
+import PaginationBar from '@/components/ui/PaginationBar';
 import { useAuth } from '@/context/AuthContext';
 import {
   formatTaskAssigneeLabel,
@@ -21,6 +22,7 @@ interface TaskTableProps {
   acceptingTaskId?: string | null;
   emptyTitle?: string;
   emptyDescription?: string;
+  pageSize?: number;
 }
 
 export default function TaskTable({
@@ -33,19 +35,26 @@ export default function TaskTable({
   acceptingTaskId = null,
   emptyTitle = 'No tasks assigned or open for you.',
   emptyDescription = '',
+  pageSize = 10,
 }: TaskTableProps) {
   const { user } = useAuth();
   const isAdmin = user?.role === 'Admin';
+  const [page, setPage] = useState(1);
 
   if (!tasks.length) {
     return <EmptyState title={emptyTitle} description={emptyDescription} />;
   }
 
+  const totalPages = Math.max(1, Math.ceil(tasks.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const pageItems = tasks.slice(startIdx, startIdx + pageSize);
+
   return (
     <div>
       {/* Mobile Cards (< md) */}
       <div className="md:hidden space-y-2.5">
-        {tasks.map((t) => {
+        {pageItems.map((t) => {
           const v = videosMap[t.videoId];
           const open = isTaskOpen(t);
           const role = getTaskRole(t);
@@ -171,7 +180,7 @@ export default function TaskTable({
             </tr>
           </thead>
           <tbody>
-            {tasks.map((t) => {
+            {pageItems.map((t) => {
               const v = videosMap[t.videoId];
               const open = isTaskOpen(t);
               const role = getTaskRole(t);
@@ -267,6 +276,14 @@ export default function TaskTable({
           </tbody>
         </table>
       </div>
+
+      <PaginationBar
+        page={safePage}
+        pageSize={pageSize}
+        totalItems={tasks.length}
+        itemLabel="tasks"
+        onPageChange={setPage}
+      />
     </div>
   );
 }

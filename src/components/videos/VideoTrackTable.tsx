@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import StatusPill from '@/components/ui/StatusPill';
 import EmptyState from '@/components/ui/EmptyState';
+import PaginationBar from '@/components/ui/PaginationBar';
 import PipelineTracker from '@/components/videos/PipelineTracker';
 import ChildPartRow from '@/components/videos/ChildPartRow';
 import { useAuth } from '@/context/AuthContext';
@@ -17,6 +18,7 @@ interface VideoTrackTableProps {
   onAcceptOpenVideo: (videoId: string) => void;
   onViewDetails: (videoId: string) => void;
   acceptingVideoId?: string | null;
+  pageSize?: number;
 }
 
 export default function VideoTrackTable({
@@ -27,9 +29,11 @@ export default function VideoTrackTable({
   onAcceptOpenVideo,
   onViewDetails,
   acceptingVideoId = null,
+  pageSize = 10,
 }: VideoTrackTableProps) {
   const { user } = useAuth();
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [page, setPage] = useState(1);
 
   if (!videos.length) {
     return (
@@ -40,6 +44,11 @@ export default function VideoTrackTable({
     );
   }
 
+  const totalPages = Math.max(1, Math.ceil(videos.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const pageItems = videos.slice(startIdx, startIdx + pageSize);
+
   const toggleExpand = (videoId: string) => {
     setExpandedIds((prev) => ({ ...prev, [videoId]: !prev[videoId] }));
   };
@@ -48,7 +57,7 @@ export default function VideoTrackTable({
     <div>
       {/* Mobile Cards (< md) */}
       <div className="md:hidden space-y-3">
-        {videos.map((v) => {
+        {pageItems.map((v) => {
           const creatorId = v.createdBy || v.shootingEmployee || '';
           const creator = creatorId ? usersMap[creatorId] : null;
           const sum = getMainTrackingSummary(v, videosMap);
@@ -209,7 +218,7 @@ export default function VideoTrackTable({
             </tr>
           </thead>
           <tbody>
-            {videos.map((v) => {
+            {pageItems.map((v) => {
               const creatorId = v.createdBy || v.shootingEmployee || '';
               const creator = creatorId ? usersMap[creatorId] : null;
               const sum = getMainTrackingSummary(v, videosMap);
@@ -367,6 +376,14 @@ export default function VideoTrackTable({
           </tbody>
         </table>
       </div>
+
+      <PaginationBar
+        page={safePage}
+        pageSize={pageSize}
+        totalItems={videos.length}
+        itemLabel="videos"
+        onPageChange={setPage}
+      />
     </div>
   );
 }

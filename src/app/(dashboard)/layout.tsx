@@ -2,10 +2,8 @@ import React from 'react';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { AUTH_COOKIE_NAME, verifyToken } from '@/lib/auth';
-import dbConnect from '@/lib/db';
-import User from '@/models/User';
 import DashboardShell from '@/components/layout/DashboardShell';
-import { serializeUser } from '@/controllers/userController';
+import { IUser } from '@/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,13 +19,17 @@ export default async function DashboardGroupLayout({
   const payload = await verifyToken(token);
   if (!payload) redirect('/login');
 
-  await dbConnect();
-  const dbUser = await User.findById(payload.id).lean();
-  if (!dbUser || !dbUser.active) {
-    redirect('/login');
-  }
-
-  const initialUser = serializeUser(dbUser);
+  const initialUser: IUser = {
+    _id: payload.id,
+    name: payload.name,
+    email: payload.email,
+    phone: '',
+    role: payload.role,
+    employeeId: payload.employeeId || '',
+    active: true,
+    joiningDate: '',
+    createdAt: '',
+  };
 
   return <DashboardShell initialUser={initialUser}>{children}</DashboardShell>;
 }

@@ -1,6 +1,9 @@
 'use client';
 
-import useSWR from 'swr';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiFetcher } from '@/lib/api';
+import { invalidateWorkflowQueries, queryKeys } from '@/lib/queryKeys';
 import { ILog, ITask, IUser, IVideo, Stage, VideoAuditRecord } from '@/types';
 
 export interface DashboardPayload {
@@ -29,6 +32,17 @@ export interface DashboardPayload {
 }
 
 export function useDashboard() {
-  const { data, error, isLoading, mutate } = useSWR<DashboardPayload>('/api/dashboard');
-  return { data, error, isLoading, mutate };
+  const queryClient = useQueryClient();
+
+  const { data, error, isLoading, isFetching } = useQuery<DashboardPayload>({
+    queryKey: queryKeys.dashboard,
+    queryFn: ({ signal }) => apiFetcher<DashboardPayload>('/api/dashboard', signal),
+  });
+
+  const mutate = useCallback(
+    () => invalidateWorkflowQueries(queryClient),
+    [queryClient]
+  );
+
+  return { data, error, isLoading, isFetching, mutate };
 }

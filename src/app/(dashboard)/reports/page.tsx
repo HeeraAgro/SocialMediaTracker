@@ -5,6 +5,7 @@ import { Calendar, Eye, Film, X } from 'lucide-react';
 import StatsCard from '@/components/dashboard/StatsCard';
 import EmptyState from '@/components/ui/EmptyState';
 import Modal from '@/components/ui/Modal';
+import PaginationBar from '@/components/ui/PaginationBar';
 import StatusPill from '@/components/ui/StatusPill';
 import VideoAuditPanel from '@/components/admin/VideoAuditPanel';
 import VideoDetailsModal from '@/components/videos/VideoDetailsModal';
@@ -27,6 +28,8 @@ const PRESETS: Array<{ id: ReportDatePreset; label: string }> = [
   { id: '30d', label: 'Last 30 Days' },
 ];
 
+const EMP_PAGE_SIZE = 15;
+
 export default function ReportsPage() {
   const { user } = useAuth();
 
@@ -35,6 +38,7 @@ export default function ReportsPage() {
   const [dateTo, setDateTo] = useState('');
   const [roleFilter, setRoleFilter] = useState<'' | Role>('');
   const [empSearch, setEmpSearch] = useState('');
+  const [empPage, setEmpPage] = useState(1);
   const [selectedEmpId, setSelectedEmpId] = useState<string | null>(null);
   const [detailsVideoId, setDetailsVideoId] = useState<string | null>(null);
 
@@ -77,6 +81,13 @@ export default function ReportsPage() {
       return true;
     });
   }, [data?.employeeStats, roleFilter, empSearch]);
+
+  const empTotalPages = Math.max(1, Math.ceil(filteredEmployees.length / EMP_PAGE_SIZE));
+  const safeEmpPage = Math.min(empPage, empTotalPages);
+  const paginatedEmployees = useMemo(() => {
+    const startIdx = (safeEmpPage - 1) * EMP_PAGE_SIZE;
+    return filteredEmployees.slice(startIdx, startIdx + EMP_PAGE_SIZE);
+  }, [filteredEmployees, safeEmpPage]);
 
   const totals = useMemo(() => {
     return filteredEmployees.reduce(
@@ -284,7 +295,7 @@ export default function ReportsPage() {
               <>
                 {/* Mobile Cards (< md) */}
                 <div className="md:hidden space-y-2.5">
-                  {filteredEmployees.map((emp) => (
+                  {paginatedEmployees.map((emp) => (
                     <div
                       key={emp._id}
                       className="rounded-xl border border-[#e4eae6] bg-[#fafcfb] p-3.5 space-y-2.5"
@@ -425,7 +436,7 @@ export default function ReportsPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredEmployees.map((emp) => (
+                      {paginatedEmployees.map((emp) => (
                         <tr
                           key={emp._id}
                           className="hover:bg-[#fafcfb] border-b border-[#e4eae6] last:border-b-0"
@@ -533,6 +544,14 @@ export default function ReportsPage() {
                     </tfoot>
                   </table>
                 </div>
+
+                <PaginationBar
+                  page={safeEmpPage}
+                  pageSize={EMP_PAGE_SIZE}
+                  totalItems={filteredEmployees.length}
+                  itemLabel="employees"
+                  onPageChange={setEmpPage}
+                />
               </>
             )}
           </div>

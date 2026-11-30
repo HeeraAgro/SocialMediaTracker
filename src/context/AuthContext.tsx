@@ -2,8 +2,10 @@
 
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useSWRConfig } from 'swr';
-import api, { extractErrorMessage } from '@/lib/api';
+import { useQueryClient } from '@tanstack/react-query';
+import api, { apiFetcher, extractErrorMessage } from '@/lib/api';
+import { queryKeys } from '@/lib/queryKeys';
+import { DashboardPayload } from '@/hooks/useDashboard';
 import { IUser } from '@/types';
 
 interface AuthContextValue {
@@ -24,14 +26,18 @@ export function AuthProvider({
 }) {
   const [user, setUser] = useState<IUser | null>(initialUser);
   const router = useRouter();
-  const { mutate } = useSWRConfig();
+  const queryClient = useQueryClient();
 
   const login = useCallback(
     async (email: string, password: string) => {
       try {
         const res = await api.post<{ user: IUser }>('/api/auth/login', { email, password });
         setUser(res.data.user);
-        await mutate(() => true, undefined, { revalidate: false });
+        queryClient.clear();
+        void queryClient.prefetchQuery({
+          queryKey: queryKeys.dashboard,
+          queryFn: ({ signal }) => apiFetcher<DashboardPayload>('/api/dashboard', signal),
+        });
         router.replace('/dashboard');
         return { ok: true };
       } catch (err) {
@@ -41,7 +47,7 @@ export function AuthProvider({
         };
       }
     },
-    [mutate, router]
+    [queryClient, router]
   );
 
   const logout = useCallback(async () => {
@@ -49,10 +55,10 @@ export function AuthProvider({
       await api.post('/api/auth/logout');
     } finally {
       setUser(null);
-      await mutate(() => true, undefined, { revalidate: false });
+      queryClient.clear();
       router.replace('/login');
     }
-  }, [mutate, router]);
+  }, [queryClient, router]);
 
   return (
     <AuthContext.Provider value={{ user, setUser, login, logout }}>

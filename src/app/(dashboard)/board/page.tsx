@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import EmptyState from '@/components/ui/EmptyState';
+import PaginationBar from '@/components/ui/PaginationBar';
 import WorkflowTrackRow from '@/components/videos/WorkflowTrackRow';
 import VideoDetailsModal from '@/components/videos/VideoDetailsModal';
 import TaskModal from '@/components/tasks/TaskModal';
@@ -13,14 +14,21 @@ import { STAGES } from '@/lib/constants';
 import { buildUsersMap, getMainTrackingSummary } from '@/lib/workflowUtils';
 import { ITask, IVideo, Stage } from '@/types';
 
+const PAGE_SIZE = 10;
+
 export default function WorkflowBoardPage() {
   const { showToast } = useToast();
   const { data, isLoading, error, mutate } = useVideos('board');
 
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<'' | Stage>('');
+  const [page, setPage] = useState(1);
   const [detailsVideoId, setDetailsVideoId] = useState<string | null>(null);
-  const [activeTaskState, setActiveTaskState] = useState<{ taskId: string } | null>(null);
+  const [activeTaskState, setActiveTaskState] = useState<{
+    taskId: string;
+    task?: ITask;
+    video?: IVideo;
+  } | null>(null);
   const [acceptingVideoId, setAcceptingVideoId] = useState<string | null>(null);
 
   const usersMap = useMemo(() => buildUsersMap(data?.users || []), [data?.users]);
@@ -104,11 +112,15 @@ export default function WorkflowBoardPage() {
         `/api/tasks/accept-video/${encodeURIComponent(videoId)}`
       );
       showToast(`Accepted ${res.data.video.videoId} for ${res.data.task.stage}`);
-      await mutate();
-      setActiveTaskState({ taskId: res.data.task._id });
+      setActiveTaskState({
+        taskId: res.data.task._id,
+        task: res.data.task,
+        video: res.data.video,
+      });
+      void mutate();
     } catch (err) {
       showToast(extractErrorMessage(err, 'Could not accept video'), 'error');
-      await mutate();
+      void mutate();
     } finally {
       setAcceptingVideoId(null);
     }
@@ -143,14 +155,20 @@ export default function WorkflowBoardPage() {
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search by Video ID, title, or person..."
               className="w-full rounded-lg border border-[#d9e3dd] bg-white pl-9 pr-8 py-2 text-[13.5px] outline-none focus:border-[#5fa382] focus:ring-2 focus:ring-[#e7f4ec]"
             />
             {search && (
               <button
                 type="button"
-                onClick={() => setSearch('')}
+                onClick={() => {
+                  setSearch('');
+                  setPage(1);
+                }}
                 aria-label="Clear search"
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#67766e] hover:text-[#17231d]"
               >
@@ -165,6 +183,7 @@ export default function WorkflowBoardPage() {
               onClick={() => {
                 setSearch('');
                 setStageFilter('');
+                setPage(1);
               }}
               className="rounded-lg border border-[#e4eae6] bg-[#f8faf9] hover:bg-[#eef2ef] text-[#47574e] px-3 py-2 text-xs font-semibold transition-colors"
             >
@@ -176,7 +195,10 @@ export default function WorkflowBoardPage() {
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setStageFilter('')}
+            onClick={() => {
+              setStageFilter('');
+              setPage(1);
+            }}
             className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold border transition-colors ${
               stageFilter === ''
                 ? 'bg-[#16734c] text-white border-[#16734c]'
@@ -193,7 +215,10 @@ export default function WorkflowBoardPage() {
               <button
                 key={stage}
                 type="button"
-                onClick={() => setStageFilter((prev) => (prev === stage ? '' : stage))}
+                onClick={() => {
+                  setStageFilter((prev) => (prev === stage ? '' : stage));
+                  setPage(1);
+                }}
                 className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold border transition-colors ${
                   active
                     ? 'bg-[#16734c] text-white border-[#16734c]'
@@ -227,29 +252,49 @@ export default function WorkflowBoardPage() {
           />
         </div>
       ) : (
-        <div className="space-y-3">
-          {filteredVideos.map((v) => (
-            <WorkflowTrackRow
-              key={v.videoId}
-              video={v}
-              videosMap={videosMap}
-              usersMap={usersMap}
-              logs={data.logs}
-              onAcceptOpenVideo={handleAcceptOpenVideo}
-              onViewDetails={(vid) => setDetailsVideoId(vid)}
-              acceptingVideoId={acceptingVideoId}
-              forceExpanded={Boolean(search.trim() || stageFilter)}
-              highlightQuery={search}
+        <>
+          <div className="space-y-3">
+            {(() => {
+              const totalPages = Math.max(1, Math.ceil(filteredVideos.length / PAGE_SIZE));
+              const safePage = Math.min(page, totalPages);
+              const startIdx = (safePage - 1) * PAGE_SIZE;
+              return filteredVideos.slice(startIdx, startIdx + PAGE_SIZE).map((v) => (
+                <WorkflowTrackRow
+                  key={v.videoId}
+                  video={v}
+                  videosMap={videosMap}
+                  usersMap={usersMap}
+                  logs={data.logs}
+                  onAcceptOpenVideo={handleAcceptOpenVideo}
+                  onViewDetails={(vid) => setDetailsVideoId(vid)}
+                  acceptingVideoId={acceptingVideoId}
+                  forceExpanded={Boolean(search.trim() || stageFilter)}
+                  highlightQuery={search}
+                />
+              ));
+            })()}
+          </div>
+          <div className="bg-white border border-[#e4eae6] rounded-xl px-4 pb-3 shadow-[0_1px_3px_rgba(18,40,28,.05),0_6px_18px_rgba(18,40,28,.04)]">
+            <PaginationBar
+              page={page}
+              pageSize={PAGE_SIZE}
+              totalItems={filteredVideos.length}
+              itemLabel="videos"
+              onPageChange={setPage}
             />
-          ))}
-        </div>
+          </div>
+        </>
       )}
 
       <VideoDetailsModal
         videoId={detailsVideoId}
+        initialVideosMap={videosMap}
+        initialUsers={data.users}
         onClose={() => setDetailsVideoId(null)}
         onSelectVideo={(vid) => setDetailsVideoId(vid)}
-        onOpenTask={(tid) => setActiveTaskState({ taskId: tid })}
+        onOpenTask={(tid, task, video) =>
+          setActiveTaskState({ taskId: tid, task, video })
+        }
         onMutated={async () => {
           await mutate();
         }}
@@ -257,6 +302,8 @@ export default function WorkflowBoardPage() {
 
       <TaskModal
         taskId={activeTaskState?.taskId || null}
+        initialTask={activeTaskState?.task}
+        initialVideo={activeTaskState?.video}
         initialVideosMap={videosMap}
         initialUsers={data.users}
         onClose={() => setActiveTaskState(null)}

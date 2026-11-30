@@ -156,6 +156,8 @@ const VideoSchema = new Schema<VideoDoc>(
 
 VideoSchema.index({ type: 1, createdAt: -1 });
 VideoSchema.index({ openForRole: 1, status: 1 });
+VideoSchema.index({ createdBy: 1, createdAt: -1 });
+VideoSchema.index({ shootingEmployee: 1, shootDate: -1 });
 
 const Video: Model<VideoDoc> = mongoose.models.Video || mongoose.model<VideoDoc>('Video', VideoSchema);
 

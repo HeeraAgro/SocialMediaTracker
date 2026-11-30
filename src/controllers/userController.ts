@@ -4,6 +4,7 @@ import dbConnect from '@/lib/db';
 import User from '@/models/User';
 import { EMPLOYEE_ROLES } from '@/lib/constants';
 import { JWTPayload } from '@/lib/auth';
+import { invalidateVerifiedActiveUser } from '@/lib/authUserCache';
 import { Role } from '@/types';
 
 export function serializeUser(u: {
@@ -120,6 +121,7 @@ export async function toggleUserActiveController(
 
   user.active = !user.active;
   await user.save();
+  invalidateVerifiedActiveUser(id);
 
   return NextResponse.json({ user: serializeUser(user.toObject()) });
 }
@@ -192,6 +194,7 @@ export async function updateUserController(
     }
 
     await user.save();
+    invalidateVerifiedActiveUser(id);
     return NextResponse.json({ user: serializeUser(user.toObject()) });
   } catch (error) {
     console.error('updateUserController error:', error);

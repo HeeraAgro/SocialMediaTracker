@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import useSWR from 'swr';
+import { useQuery } from '@tanstack/react-query';
 import Modal from '@/components/ui/Modal';
 import StatusPill from '@/components/ui/StatusPill';
 import PathOrLink from '@/components/ui/PathOrLink';
@@ -11,7 +11,8 @@ import AssignmentModal from '@/components/assignment/AssignmentModal';
 import EditingCheckingForm from '@/components/tasks/EditingCheckingForm';
 import PublishingForm from '@/components/tasks/PublishingForm';
 import CuttingForm, { CutPartDraft } from '@/components/tasks/CuttingForm';
-import api, { extractErrorMessage } from '@/lib/api';
+import api, { apiFetcher, extractErrorMessage } from '@/lib/api';
+import { queryKeys } from '@/lib/queryKeys';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { NEXT_STAGE_MAP, roleLabelPlural } from '@/lib/constants';
@@ -35,6 +36,7 @@ interface TaskDetailPayload {
 interface TaskModalProps {
   taskId: string | null;
   initialTask?: ITask | null;
+  initialVideo?: IVideo | null;
   initialVideosMap?: Record<string, IVideo>;
   initialUsers?: IUser[];
   onClose: () => void;
@@ -44,6 +46,7 @@ interface TaskModalProps {
 function TaskModalInner({
   taskId,
   initialTask = null,
+  initialVideo = null,
   initialVideosMap,
   initialUsers,
   onClose,
@@ -54,9 +57,11 @@ function TaskModalInner({
 
   // Only fetch /api/tasks/[taskId] when initialTask wasn't already supplied
   const shouldFetch = !initialTask;
-  const { data: fetchedData, isLoading, mutate: mutateTask } = useSWR<TaskDetailPayload>(
-    shouldFetch ? `/api/tasks/${taskId}` : null
-  );
+  const { data: fetchedData, isLoading, refetch: refetchTask } = useQuery<TaskDetailPayload>({
+    queryKey: queryKeys.taskDetail(taskId),
+    queryFn: ({ signal }) => apiFetcher<TaskDetailPayload>(`/api/tasks/${taskId}`, signal),
+    enabled: shouldFetch,
+  });
 
   const [overrideTask, setOverrideTask] = useState<ITask | null>(null);
   const [overrideVideo, setOverrideVideo] = useState<IVideo | null>(null);
@@ -78,12 +83,17 @@ function TaskModalInner({
     () => ({
       ...(initialVideosMap || {}),
       ...(fetchedData?.videosMap || {}),
+      ...(initialVideo ? { [initialVideo.videoId]: initialVideo } : {}),
       ...(overrideVideo ? { [overrideVideo.videoId]: overrideVideo } : {}),
     }),
-    [initialVideosMap, fetchedData?.videosMap, overrideVideo]
+    [initialVideosMap, fetchedData?.videosMap, initialVideo, overrideVideo]
   );
   const video =
-    overrideVideo || (task ? videosMap[task.videoId] : null) || fetchedData?.video || null;
+    overrideVideo ||
+    initialVideo ||
+    (task ? videosMap[task.videoId] : null) ||
+    fetchedData?.video ||
+    null;
   const usersMap = useMemo(() => buildUsersMap(users), [users]);
 
   const taskRole = task ? getTaskRole(task) : null;
@@ -106,12 +116,11 @@ function TaskModalInner({
       setOverrideTask(res.data.task);
       setOverrideVideo(res.data.video);
       showToast(`Accepted ${res.data.video.videoId} for ${res.data.task.stage}`);
-      await onMutated();
-      if (shouldFetch) await mutateTask();
+      void onMutated();
     } catch (err) {
       showToast(extractErrorMessage(err, 'Could not accept task'), 'error');
-      await onMutated();
-      if (shouldFetch) await mutateTask();
+      void onMutated();
+      if (shouldFetch) void refetchTask();
     } finally {
       setIsSubmitting(false);
     }
@@ -127,7 +136,7 @@ function TaskModalInner({
       setOverrideTask(res.data.task);
       setOverrideVideo(res.data.video);
       showToast(`Assigned to ${usersMap[effectiveAdminAssigneeId]?.name || 'employee'}`);
-      await onMutated();
+      void onMutated();
     } catch (err) {
       showToast(extractErrorMessage(err, 'Assignment failed'), 'error');
     } finally {
@@ -140,9 +149,9 @@ function TaskModalInner({
     setIsSubmitting(true);
     try {
       await api.patch(`/api/tasks/${task._id}/progress`, payload);
-      await onMutated();
       onClose();
       showToast('Progress saved');
+      void onMutated();
     } catch (err) {
       showToast(extractErrorMessage(err, 'Failed to save progress'), 'error');
     } finally {
@@ -155,9 +164,9 @@ function TaskModalInner({
     setIsSubmitting(true);
     try {
       await api.post(`/api/tasks/${task._id}/complete`, payload);
-      await onMutated();
       onClose();
       showToast('Video published');
+      void onMutated();
     } catch (err) {
       showToast(extractErrorMessage(err, 'Failed to publish video'), 'error');
     } finally {
@@ -195,8 +204,8 @@ function TaskModalInner({
         );
       }
       setAssignPrompt(null);
-      await onMutated();
       onClose();
+      void onMutated();
     } catch (err) {
       showToast(extractErrorMessage(err, 'Failed to forward task'), 'error');
     } finally {
@@ -219,11 +228,11 @@ function TaskModalInner({
         stageRemarks: payload.stageRemarks,
         parts: payload.parts,
       });
-      await onMutated();
       onClose();
       showToast(
         `✅ ${res.data.created} parts created, ${res.data.updated} updated — forwarded to Publisher`
       );
+      void onMutated();
     } catch (err) {
       showToast(extractErrorMessage(err, 'Failed to save cut parts'), 'error');
     } finally {

@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { CalendarClock, Eye, Search, UserCheck, Video as VideoIcon, X } from 'lucide-react';
 import StatusPill from '@/components/ui/StatusPill';
 import EmptyState from '@/components/ui/EmptyState';
+import PaginationBar from '@/components/ui/PaginationBar';
 import { STAGES } from '@/lib/constants';
 import { formatDateOnly, formatDateTime, toLocalYmd } from '@/lib/workflowUtils';
 import { Stage, StageAuditInfo, VideoAuditRecord } from '@/types';
@@ -630,36 +631,13 @@ export default function VideoAuditPanel({
             </table>
           </div>
 
-          {totalPages > 1 && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 mt-3 border-t border-[#e4eae6] text-xs text-[#67766e]">
-              <span>
-                Showing <b>{startIdx + 1}</b>–
-                <b>{Math.min(startIdx + defaultPageSize, filteredAudits.length)}</b> of{' '}
-                <b>{filteredAudits.length}</b> videos
-              </span>
-              <div className="inline-flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={safePage <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="rounded-[7px] border border-[#d9e2dc] bg-white hover:bg-[#f7faf8] disabled:opacity-50 px-2.5 py-1 font-semibold text-[#17231d]"
-                >
-                  Previous
-                </button>
-                <span className="px-1.5 font-medium text-[#17231d]">
-                  Page {safePage} / {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="rounded-[7px] border border-[#d9e2dc] bg-white hover:bg-[#f7faf8] disabled:opacity-50 px-2.5 py-1 font-semibold text-[#17231d]"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-          )}
+          <PaginationBar
+            page={safePage}
+            pageSize={defaultPageSize}
+            totalItems={filteredAudits.length}
+            itemLabel="videos"
+            onPageChange={setPage}
+          />
         </div>
       )}
     </div>

@@ -28,18 +28,19 @@ import { ITask, IVideo } from '@/types';
 export default function MyTasksPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
-  const { data, isLoading, error, mutate } = useTasks();
+  const isAdmin = user?.role === 'Admin';
+  const isNoTasksRole = !user || isAdmin || user.role === 'Shooting';
+  const { data, isLoading, error, mutate } = useTasks(!isNoTasksRole);
 
   const [filters, setFilters] = useState<TaskFilterState>(INITIAL_TASK_FILTERS);
   const [activeTaskState, setActiveTaskState] = useState<{
     taskId: string;
     task?: ITask;
+    video?: IVideo;
   } | null>(null);
   const [detailsVideoId, setDetailsVideoId] = useState<string | null>(null);
   const [acceptingTaskId, setAcceptingTaskId] = useState<string | null>(null);
 
-  const isAdmin = user?.role === 'Admin';
-  const isNoTasksRole = isAdmin || user?.role === 'Shooting';
   const usersMap = useMemo(() => buildUsersMap(data?.users || []), [data?.users]);
 
   const { categories, languages } = useMemo(() => {
@@ -127,11 +128,15 @@ export default function MyTasksPage() {
     try {
       const res = await api.post<{ task: ITask; video: IVideo }>(`/api/tasks/${taskId}/accept`);
       showToast(`Accepted ${res.data.video.videoId} for ${res.data.task.stage}`);
-      await mutate();
-      setActiveTaskState({ taskId: res.data.task._id, task: res.data.task });
+      setActiveTaskState({
+        taskId: res.data.task._id,
+        task: res.data.task,
+        video: res.data.video,
+      });
+      void mutate();
     } catch (err) {
       showToast(extractErrorMessage(err, 'Could not accept task'), 'error');
-      await mutate();
+      void mutate();
     } finally {
       setAcceptingTaskId(null);
     }
@@ -549,6 +554,7 @@ export default function MyTasksPage() {
       <TaskModal
         taskId={activeTaskState?.taskId || null}
         initialTask={activeTaskState?.task}
+        initialVideo={activeTaskState?.video}
         initialVideosMap={data.videosMap}
         initialUsers={data.users}
         onClose={() => setActiveTaskState(null)}
@@ -559,9 +565,14 @@ export default function MyTasksPage() {
 
       <VideoDetailsModal
         videoId={detailsVideoId}
+        initialVideosMap={data.videosMap}
+        initialUsers={data.users}
+        initialTasks={data.tasks}
         onClose={() => setDetailsVideoId(null)}
         onSelectVideo={(vid) => setDetailsVideoId(vid)}
-        onOpenTask={(tid) => setActiveTaskState({ taskId: tid })}
+        onOpenTask={(tid, task, video) =>
+          setActiveTaskState({ taskId: tid, task, video })
+        }
         onMutated={async () => {
           await mutate();
         }}

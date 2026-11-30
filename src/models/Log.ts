@@ -31,6 +31,7 @@ const LogSchema = new Schema<LogDoc>(
 );
 
 LogSchema.index({ at: -1 });
+LogSchema.index({ videoId: 1, at: -1 });
 
 const Log: Model<LogDoc> = mongoose.models.Log || mongoose.model<LogDoc>('Log', LogSchema);
 

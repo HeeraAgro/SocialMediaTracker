@@ -24,11 +24,17 @@ export async function listVideosController(
   const { searchParams } = new URL(req.url);
   const scope = searchParams.get('scope'); // 'board' returns full board visibility like HTML workflowBoard
 
-  const [rawVideos, rawTasks, rawUsers, rawLogs] = await Promise.all([
+  const [rawVideos, rawTasks, rawUsers] = await Promise.all([
     Video.find({}).sort({ createdAt: 1 }).lean(),
-    Task.find({}).lean(),
+    currentUser.role === 'Admin' || scope === 'board' || scope === 'all'
+      ? Promise.resolve([])
+      : Task.find({
+          $or: [
+            { assignedTo: currentUser.id },
+            { assignmentMode: 'open', assignedRole: currentUser.role },
+          ],
+        }).lean(),
     User.find({}).lean(),
-    Log.find({}).sort({ at: -1 }).limit(300).lean(),
   ]);
 
   const allVideos = rawVideos.map(serializeVideoDoc);
@@ -42,18 +48,13 @@ export async function listVideosController(
       videos: allVideos,
       videosMap: videoMap,
       users,
-      logs: rawLogs.map((l) => ({ ...l, _id: String(l._id), at: new Date(l.at).toISOString() })),
+      logs: [],
     });
   }
 
   const userTaskVideoIds = new Set<string>();
   for (const t of rawTasks) {
-    if (
-      t.assignedTo === currentUser.id ||
-      (t.assignmentMode === 'open' && t.assignedRole === currentUser.role)
-    ) {
-      userTaskVideoIds.add(t.videoId);
-    }
+    userTaskVideoIds.add(t.videoId);
   }
 
   const visibleVideos = allVideos.filter((v) => {
@@ -71,7 +72,7 @@ export async function listVideosController(
     videos: visibleVideos,
     videosMap: videoMap,
     users,
-    logs: rawLogs.map((l) => ({ ...l, _id: String(l._id), at: new Date(l.at).toISOString() })),
+    logs: [],
   });
 }
 

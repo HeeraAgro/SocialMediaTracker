@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import Modal from '@/components/ui/Modal';
 import AssignmentModal from '@/components/assignment/AssignmentModal';
 import api, { extractErrorMessage } from '@/lib/api';
@@ -23,7 +24,35 @@ function NewVideoModalInner({ onClose, users, onCreated }: Omit<NewVideoModalPro
   const [shootDate, setShootDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [language, setLanguage] = useState('');
   const [showAssign, setShowAssign] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const createVideoMutation = useMutation({
+    mutationFn: async (assignment: { mode: AssignmentMode; assigneeId?: string }) => {
+      await api.post('/api/videos', {
+        videoId,
+        title: title.trim(),
+        category: category.trim(),
+        shootDate,
+        language: language.trim(),
+        assignment,
+      });
+      return assignment;
+    },
+    onSuccess: (assignment) => {
+      setShowAssign(false);
+      onClose();
+      showToast(
+        assignment.mode === 'open'
+          ? `Video ${videoId} forwarded to all Editors`
+          : `Video ${videoId} assigned to Editor`
+      );
+      void onCreated();
+    },
+    onError: (err) => {
+      showToast(extractErrorMessage(err, 'Failed to create video'), 'error');
+    },
+  });
+
+  const isSubmitting = createVideoMutation.isPending;
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,34 +69,12 @@ function NewVideoModalInner({ onClose, users, onCreated }: Omit<NewVideoModalPro
     setShowAssign(true);
   };
 
-  const handleConfirmAssignment = async (assignment: {
+  const handleConfirmAssignment = (assignment: {
     mode: AssignmentMode;
     assigneeId?: string;
   }) => {
-    if (isSubmitting) return;
-    setIsSubmitting(true);
-    try {
-      await api.post('/api/videos', {
-        videoId,
-        title: title.trim(),
-        category: category.trim(),
-        shootDate,
-        language: language.trim(),
-        assignment,
-      });
-      setShowAssign(false);
-      onClose();
-      await onCreated();
-      showToast(
-        assignment.mode === 'open'
-          ? `Video ${videoId} forwarded to all Editors`
-          : `Video ${videoId} assigned to Editor`
-      );
-    } catch (err) {
-      showToast(extractErrorMessage(err, 'Failed to create video'), 'error');
-    } finally {
-      setIsSubmitting(false);
-    }
+    if (createVideoMutation.isPending) return;
+    createVideoMutation.mutate(assignment);
   };
 
   if (showAssign) {

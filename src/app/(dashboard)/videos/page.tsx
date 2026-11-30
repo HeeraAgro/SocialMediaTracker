@@ -27,7 +27,11 @@ export default function AllVideosPage() {
   const [filters, setFilters] = useState<VideoFilterState>(INITIAL_VIDEO_FILTERS);
   const [newVideoOpen, setNewVideoOpen] = useState(false);
   const [detailsVideoId, setDetailsVideoId] = useState<string | null>(null);
-  const [activeTaskState, setActiveTaskState] = useState<{ taskId: string } | null>(null);
+  const [activeTaskState, setActiveTaskState] = useState<{
+    taskId: string;
+    task?: ITask;
+    video?: IVideo;
+  } | null>(null);
   const [acceptingVideoId, setAcceptingVideoId] = useState<string | null>(null);
 
   const usersMap = useMemo(() => buildUsersMap(data?.users || []), [data?.users]);
@@ -71,11 +75,15 @@ export default function AllVideosPage() {
         `/api/tasks/accept-video/${encodeURIComponent(videoId)}`
       );
       showToast(`Accepted ${res.data.video.videoId} for ${res.data.task.stage}`);
-      await mutate();
-      setActiveTaskState({ taskId: res.data.task._id });
+      setActiveTaskState({
+        taskId: res.data.task._id,
+        task: res.data.task,
+        video: res.data.video,
+      });
+      void mutate();
     } catch (err) {
       showToast(extractErrorMessage(err, 'Could not accept video'), 'error');
-      await mutate();
+      void mutate();
     } finally {
       setAcceptingVideoId(null);
     }
@@ -184,9 +192,13 @@ export default function AllVideosPage() {
 
       <VideoDetailsModal
         videoId={detailsVideoId}
+        initialVideosMap={videosMap}
+        initialUsers={data.users}
         onClose={() => setDetailsVideoId(null)}
         onSelectVideo={(vid) => setDetailsVideoId(vid)}
-        onOpenTask={(tid) => setActiveTaskState({ taskId: tid })}
+        onOpenTask={(tid, task, video) =>
+          setActiveTaskState({ taskId: tid, task, video })
+        }
         onMutated={async () => {
           await mutate();
         }}
@@ -194,6 +206,8 @@ export default function AllVideosPage() {
 
       <TaskModal
         taskId={activeTaskState?.taskId || null}
+        initialTask={activeTaskState?.task}
+        initialVideo={activeTaskState?.video}
         initialVideosMap={videosMap}
         initialUsers={data.users}
         onClose={() => setActiveTaskState(null)}

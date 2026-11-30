@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { useSWRConfig } from 'swr';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import api, { extractErrorMessage } from '@/lib/api';
@@ -9,7 +9,7 @@ import api, { extractErrorMessage } from '@/lib/api';
 export default function SettingsPage() {
   const { user, logout } = useAuth();
   const { showToast } = useToast();
-  const { mutate } = useSWRConfig();
+  const queryClient = useQueryClient();
   const [isResetting, setIsResetting] = useState(false);
 
   if (user?.role !== 'Admin') {
@@ -28,7 +28,7 @@ export default function SettingsPage() {
     setIsResetting(true);
     try {
       await api.post('/api/admin/reset-demo');
-      await mutate(() => true, undefined, { revalidate: false });
+      queryClient.clear();
       showToast('Demo data reset — signing out to refresh admin session');
       await logout();
     } catch (err) {

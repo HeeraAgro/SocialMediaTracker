@@ -1,8 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import StatusPill from '@/components/ui/StatusPill';
 import EmptyState from '@/components/ui/EmptyState';
+import PaginationBar from '@/components/ui/PaginationBar';
 import { useAuth } from '@/context/AuthContext';
 import { formatAssigneeLabel, getVideoOpenRole } from '@/lib/workflowUtils';
 import { IUser, IVideo } from '@/types';
@@ -13,6 +14,7 @@ interface ChildVideosTableProps {
   onAcceptOpenVideo: (videoId: string) => void;
   onViewDetails: (videoId: string) => void;
   acceptingVideoId?: string | null;
+  pageSize?: number;
 }
 
 export default function ChildVideosTable({
@@ -21,18 +23,25 @@ export default function ChildVideosTable({
   onAcceptOpenVideo,
   onViewDetails,
   acceptingVideoId = null,
+  pageSize = 10,
 }: ChildVideosTableProps) {
   const { user } = useAuth();
+  const [page, setPage] = useState(1);
 
   if (!videos.length) {
     return <EmptyState title="No videos yet" description="Videos will appear here when submitted." />;
   }
 
+  const totalPages = Math.max(1, Math.ceil(videos.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const pageItems = videos.slice(startIdx, startIdx + pageSize);
+
   return (
     <div>
       {/* Mobile Cards (< md) */}
       <div className="md:hidden space-y-2.5">
-        {videos.map((v) => {
+        {pageItems.map((v) => {
           const openRole = v.status === 'Open' ? getVideoOpenRole(v) : null;
           const canQuickAccept = v.status === 'Open' && user?.role === openRole;
           const acc = v.stageAcceptances?.[v.stage];
@@ -117,7 +126,7 @@ export default function ChildVideosTable({
             </tr>
           </thead>
           <tbody>
-            {videos.map((v) => {
+            {pageItems.map((v) => {
               const openRole = v.status === 'Open' ? getVideoOpenRole(v) : null;
               const canQuickAccept = v.status === 'Open' && user?.role === openRole;
               const acc = v.stageAcceptances?.[v.stage];
@@ -166,6 +175,14 @@ export default function ChildVideosTable({
           </tbody>
         </table>
       </div>
+
+      <PaginationBar
+        page={safePage}
+        pageSize={pageSize}
+        totalItems={videos.length}
+        itemLabel="parts"
+        onPageChange={setPage}
+      />
     </div>
   );
 }

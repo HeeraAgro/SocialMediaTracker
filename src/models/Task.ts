@@ -54,6 +54,8 @@ const TaskSchema = new Schema<TaskDoc>(
 TaskSchema.index({ videoId: 1, stage: 1, status: 1 });
 TaskSchema.index({ status: 1, assignedRole: 1, assignedTo: 1 });
 TaskSchema.index({ assignmentMode: 1, assignedRole: 1, acceptedBy: 1 });
+TaskSchema.index({ assignedTo: 1, status: 1 });
+TaskSchema.index({ stage: 1, completedAt: -1 });
 
 const Task: Model<TaskDoc> = mongoose.models.Task || mongoose.model<TaskDoc>('Task', TaskSchema);
 

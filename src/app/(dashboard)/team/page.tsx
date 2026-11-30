@@ -1,28 +1,55 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Search, X } from 'lucide-react';
 import NewUserModal from '@/components/team/NewUserModal';
 import EmptyState from '@/components/ui/EmptyState';
+import PaginationBar from '@/components/ui/PaginationBar';
 import { useUsers } from '@/hooks/useAdminData';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import api, { extractErrorMessage } from '@/lib/api';
 import { EMPLOYEE_ROLES } from '@/lib/constants';
+import { invalidateUserQueries, queryKeys } from '@/lib/queryKeys';
 import { formatDateOnly } from '@/lib/workflowUtils';
 import { IUser, Role } from '@/types';
+
+const PAGE_SIZE = 15;
 
 export default function TeamPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const { users, isLoading, error, mutate } = useUsers();
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<IUser | null>(null);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'' | Role>('');
   const [statusFilter, setStatusFilter] = useState<'' | 'active' | 'inactive'>('');
+  const [page, setPage] = useState(1);
+
+  const toggleMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await api.patch<{ user: IUser }>(`/api/users/${id}`);
+      return res.data.user;
+    },
+    onSuccess: (updatedUser) => {
+      queryClient.setQueryData<{ users: IUser[] }>(queryKeys.users(), (prev) =>
+        prev
+          ? { users: prev.users.map((u) => (u._id === updatedUser._id ? updatedUser : u)) }
+          : prev
+      );
+      showToast('Employee status updated');
+      void invalidateUserQueries(queryClient);
+    },
+    onError: (err) => {
+      showToast(extractErrorMessage(err, 'Failed to update employee status'), 'error');
+    },
+  });
+
+  const togglingId = toggleMutation.isPending ? toggleMutation.variables ?? null : null;
 
   const teamMembers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -43,6 +70,13 @@ export default function TeamPage() {
       });
   }, [users, search, roleFilter, statusFilter]);
 
+  const totalPages = Math.max(1, Math.ceil(teamMembers.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedMembers = useMemo(() => {
+    const startIdx = (safePage - 1) * PAGE_SIZE;
+    return teamMembers.slice(startIdx, startIdx + PAGE_SIZE);
+  }, [teamMembers, safePage]);
+
   if (user?.role !== 'Admin') {
     return (
       <div className="bg-white border border-[#e4eae6] rounded-xl p-6 text-sm text-[#67766e]">
@@ -51,18 +85,9 @@ export default function TeamPage() {
     );
   }
 
-  const handleToggle = async (id: string) => {
-    if (togglingId) return;
-    setTogglingId(id);
-    try {
-      await api.patch(`/api/users/${id}`);
-      await mutate();
-      showToast('Employee status updated');
-    } catch (err) {
-      showToast(extractErrorMessage(err, 'Failed to update employee status'), 'error');
-    } finally {
-      setTogglingId(null);
-    }
+  const handleToggle = (id: string) => {
+    if (toggleMutation.isPending) return;
+    toggleMutation.mutate(id);
   };
 
   if (isLoading && !users.length) {
@@ -172,7 +197,7 @@ export default function TeamPage() {
           <>
             {/* Mobile Cards (< md) */}
             <div className="md:hidden space-y-2.5">
-              {teamMembers.map((m) => (
+              {paginatedMembers.map((m) => (
                 <div
                   key={m._id}
                   className="rounded-xl border border-[#e4eae6] bg-[#fafcfb] p-3.5 space-y-2.5"
@@ -265,7 +290,7 @@ export default function TeamPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {teamMembers.map((m) => (
+                  {paginatedMembers.map((m) => (
                     <tr
                       key={m._id}
                       className="hover:bg-[#fafcfb] border-b border-[#e4eae6] last:border-b-0"
@@ -323,6 +348,14 @@ export default function TeamPage() {
                 </tbody>
               </table>
             </div>
+
+            <PaginationBar
+              page={safePage}
+              pageSize={PAGE_SIZE}
+              totalItems={teamMembers.length}
+              itemLabel="team members"
+              onPageChange={setPage}
+            />
           </>
         )}
       </div>

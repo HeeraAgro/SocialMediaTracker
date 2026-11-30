@@ -1,8 +1,13 @@
+import bcrypt from 'bcryptjs';
 import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/db';
 import User from '@/models/User';
 import { AUTH_COOKIE_NAME, JWTPayload, shouldUseSecureCookie, signToken } from '@/lib/auth';
+import { getVerifiedActiveUser, primeVerifiedActiveUser } from '@/lib/authUserCache';
 import { ensureSeededIfEmpty } from '@/lib/seedData';
+import { IUser } from '@/types';
+
+const LOGIN_USER_PROJECTION = 'name email phone role employeeId active joiningDate createdAt password';
 
 export async function loginController(req: NextRequest): Promise<NextResponse> {
   try {
@@ -15,40 +20,48 @@ export async function loginController(req: NextRequest): Promise<NextResponse> {
     }
 
     await dbConnect();
-    await ensureSeededIfEmpty();
 
-    const user = await User.findOne({ email }).select('+password');
+    let user = await User.findOne({ email }).select(LOGIN_USER_PROJECTION).lean();
+    if (!user) {
+      const didSeed = await ensureSeededIfEmpty();
+      if (didSeed) {
+        user = await User.findOne({ email }).select(LOGIN_USER_PROJECTION).lean();
+      }
+    }
+
     if (!user || !user.active) {
       return NextResponse.json({ error: 'Invalid login details or inactive account' }, { status: 401 });
     }
 
-    const isValid = await user.comparePassword(password);
+    const isValid = await bcrypt.compare(password, user.password);
     if (!isValid) {
       return NextResponse.json({ error: 'Invalid login details or inactive account' }, { status: 401 });
     }
 
-    const payload: JWTPayload = {
-      id: String(user._id),
-      role: user.role,
+    const serializedUser: IUser = {
+      _id: String(user._id),
       name: user.name,
       email: user.email,
+      phone: user.phone || '',
+      role: user.role,
       employeeId: user.employeeId || '',
+      active: user.active,
+      joiningDate: user.joiningDate || '',
+      createdAt: user.createdAt ? new Date(user.createdAt).toISOString() : '',
     };
 
+    const payload: JWTPayload = {
+      id: serializedUser._id,
+      role: serializedUser.role,
+      name: serializedUser.name,
+      email: serializedUser.email,
+      employeeId: serializedUser.employeeId || '',
+    };
+
+    primeVerifiedActiveUser(serializedUser);
+
     const token = await signToken(payload);
-    const res = NextResponse.json({
-      user: {
-        _id: String(user._id),
-        name: user.name,
-        email: user.email,
-        phone: user.phone || '',
-        role: user.role,
-        employeeId: user.employeeId || '',
-        active: user.active,
-        joiningDate: user.joiningDate || '',
-        createdAt: user.createdAt.toISOString(),
-      },
-    });
+    const res = NextResponse.json({ user: serializedUser });
 
     res.cookies.set(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
@@ -78,23 +91,10 @@ export async function logoutController(req: NextRequest): Promise<NextResponse> 
 }
 
 export async function meController(user: JWTPayload): Promise<NextResponse> {
-  await dbConnect();
-  const dbUser = await User.findById(user.id).lean();
-  if (!dbUser || !dbUser.active) {
+  const verifiedUser = await getVerifiedActiveUser(user.id);
+  if (!verifiedUser) {
     return NextResponse.json({ error: 'Account inactive or not found' }, { status: 401 });
   }
 
-  return NextResponse.json({
-    user: {
-      _id: String(dbUser._id),
-      name: dbUser.name,
-      email: dbUser.email,
-      phone: dbUser.phone || '',
-      role: dbUser.role,
-      employeeId: dbUser.employeeId || '',
-      active: dbUser.active,
-      joiningDate: dbUser.joiningDate || '',
-      createdAt: dbUser.createdAt ? new Date(dbUser.createdAt).toISOString() : '',
-    },
-  });
+  return NextResponse.json({ user: verifiedUser });
 }
