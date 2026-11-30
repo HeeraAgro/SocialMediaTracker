@@ -1,0 +1,58 @@
+import mongoose from 'mongoose';
+
+interface MongooseCache {
+  conn: typeof mongoose | null;
+  promise: Promise<typeof mongoose> | null;
+  loggedConnected: boolean;
+}
+
+declare global {
+  var _mongooseCache: MongooseCache | undefined;
+}
+
+const cached: MongooseCache = global._mongooseCache || {
+  conn: null,
+  promise: null,
+  loggedConnected: false,
+};
+
+if (!global._mongooseCache) {
+  global._mongooseCache = cached;
+}
+
+export default async function dbConnect(): Promise<typeof mongoose> {
+  if (cached.conn) return cached.conn;
+
+  const uri = process.env.MONGODB_URI;
+  if (!uri) {
+    throw new Error(
+      'MONGODB_URI environment variable is not set. Add it in .env.local or deployment settings.'
+    );
+  }
+
+  if (!cached.promise) {
+    cached.promise = mongoose.connect(uri, {
+      bufferCommands: false,
+      maxPoolSize: 10,
+      serverSelectionTimeoutMS: 10000,
+    });
+  }
+
+  try {
+    cached.conn = await cached.promise;
+    if (!cached.loggedConnected) {
+      cached.loggedConnected = true;
+      const dbName = cached.conn.connection.name || 'default';
+      const host = cached.conn.connection.host || 'unknown-host';
+      console.log(`[DB] MongoDB connected -> db: "${dbName}" @ ${host}`);
+    }
+  } catch (err) {
+    cached.promise = null;
+    cached.loggedConnected = false;
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[DB] MongoDB connection failed -> ${msg}`);
+    throw err;
+  }
+
+  return cached.conn;
+}

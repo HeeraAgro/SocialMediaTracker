@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+:root {
+  --agro-green: #16734c;
+  --agro-green-hover: #105d3c;
+  --agro-green-light: #e8f5ee;
+  --agro-ink: #17231d;
+  --agro-muted: #67766e;
+  --agro-line: #e4eae6;
+  --agro-bg: #f6f8f7;
+  --agro-amber: #fff4dc;
+  --agro-red: #fdebea;
+  --agro-blue: #eaf2ff;
+}
+
+@layer base {
+  body {
+    background-color: var(--agro-bg);
+    color: var(--agro-ink);
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  button {
+    cursor: pointer;
+  }
+}
+
+.pipeline-connector:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  left: calc(50% + 14px);
+  right: calc(-50% + 14px);
+  height: 2px;
+  background: #dfe6e2;
+  z-index: 0;
+}
+
+.pipeline-connector.done:not(:last-child)::after {
+  background: #16734c;
+}
